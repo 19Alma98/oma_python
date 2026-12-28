@@ -27,7 +27,6 @@ from dynoma.utils import (
     modal_phase_collinearity,
 )
 
-# Relative tolerance on the imaginary part used to tell conjugate poles from (numerically) real ones.
 CONJUGATE_TOLERANCE: Final[float] = 1e-6
 
 
@@ -377,16 +376,12 @@ class CovSSI(OmaAlgorithm):
             except ValueError as error:
                 raise ModalIdentificationError("Modal identification cannot be performed.") from error
 
-            # The system is real, so oscillatory poles come in conjugate pairs describing the same mode:
-            # keep only the one with positive imaginary part (real poles have no conjugate and are kept).
             one_per_pair = frequency_eigenvalues.imag >= -CONJUGATE_TOLERANCE * frequency_eigenvalues.abs()
             frequency_eigenvalues = frequency_eigenvalues[one_per_pair]
             frequency_eigenvectors = frequency_eigenvectors[:, one_per_pair]
 
             frequency_eigenvalues[frequency_eigenvalues == 0] = 1
             frequency_poles = torch.log(frequency_eigenvalues).numpy() / time_step
-            # The exponential window applied to the impulse response shifts every pole by -DECAY_RATE.
-            # Null poles are placeholders for zero eigenvalues and must stay null to be discarded later.
             frequency_poles[frequency_poles != 0] += self.DECAY_RATE
             step_frequencies = np.abs(frequency_poles) / (2 * np.pi)
             step_damping_ratios = np.zeros_like(step_frequencies)
@@ -644,7 +639,6 @@ class CovSSI(OmaAlgorithm):
                 )
                 mac_stability = int(mac_value > (1 - self.mac_noise_threshold))
                 status = self._get_stability_pole_status(frequency_stability, damping_stability, mac_stability)
-                # Status 1 is the most stable and 4 the least, while 0 (new pole) is the worst of all.
                 if (status != 0, -status, mac_value) > (best_status != 0, -best_status, best_mac_value):
                     best_status = status
                     best_mac_value = mac_value

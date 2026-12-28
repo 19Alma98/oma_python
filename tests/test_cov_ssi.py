@@ -359,7 +359,6 @@ def test_modal_identification_should_return_expected_arrays():
 
     s = torch.tensor([1.72209340e01, 1.85457066e00, 2.86932054e-16])
 
-    # Poles of the windowed impulse response, before removing the damping added by the window.
     windowed_frequencies = np.array(
         [
             [1.02505279, 0.59401286, 0.59401268, 0.59401268, 0.59401268],
@@ -477,7 +476,6 @@ def test_oma_stability_check_should_return_each_pole_once(oma_stability_check_in
         mode_shape_2=mode_shape,
     )
 
-    # Every pole finds itself in the first set, so it must be stable whatever the other poles are.
     np.testing.assert_array_equal(actual["stability_status"], [1, 1, 1, 1])
     np.testing.assert_allclose(actual["frequencies"], freq[ascending_frequency])
     np.testing.assert_allclose(actual["damping_ratios"], damping[ascending_frequency])
@@ -488,7 +486,6 @@ def test_oma_stability_check_should_return_each_pole_once(oma_stability_check_in
 @pytest.mark.parametrize(
     "candidates, expected_status, expected_mac",
     [
-        # (frequency, damping ratio, mode shape) of the previous order against the pole (2.0, 1.0, [1, 0])
         ([(4.0, 1.0, [1, 0])], 0, 0.0),
         ([(2.0, 5.0, [0, 1]), (4.0, 1.0, [1, 0])], 4, 0.0),
         ([(2.0, 5.0, [0, 1]), (2.0, 1.0, [0, 1])], 3, 0.0),
@@ -519,7 +516,6 @@ def test_stability_poles_analysis_should_return_expected_results(
 ):
     input_freq, input_damping_ratios, input_modes = oma_poles_analysis_inputs
     expected_stability_status = [[1, 2], [2, 4]]
-    # Steps are analyzed from the highest order to the lowest one; the zero padding is left out.
     expected_frequency = [input_freq[:2, 1], input_freq[:2, 0]]
     expected_damping_ratios = [input_damping_ratios[:2, 1], input_damping_ratios[:2, 0]]
     expected_modes = [input_modes[:, :2, 1], input_modes[:, :2, 0]]
@@ -838,7 +834,7 @@ def test_get_svd_plot_data_should_raise_if_dashboard_data_is_none():
 
 SAMPLING_FREQUENCY = 50.0
 TRUE_FREQUENCIES = np.array([1.0, 2.5, 6.0])
-TRUE_DAMPING_RATIO = 1.0  # percent
+TRUE_DAMPING_RATIO = 1.0
 
 
 @pytest.fixture(scope="module")
@@ -863,7 +859,6 @@ def ambient_results(ambient_signal):
     algorithm = CovSSI(
         frequency_max=20, frequency_min=0, order_min=10, order_max=30, order_steps=2, time_lag=3, continuous_mode=False
     )
-    # The non-optimized path relies on public SciPy functions only.
     results, dashboard_data = algorithm.apply(
         signal=ambient_signal, sampling_frequency=SAMPLING_FREQUENCY, optimized=False
     )
@@ -878,7 +873,6 @@ def test_apply_should_recover_known_damping(ambient_results):
     for frequency in TRUE_FREQUENCIES:
         index = np.argmin(np.abs(results["frequencies"] - frequency))
         np.testing.assert_allclose(results["frequencies"][index], frequency, rtol=0.01)
-        # Without removing the window effect the ratio at 1 Hz would be about 13%.
         np.testing.assert_allclose(results["damping_ratios"][index], TRUE_DAMPING_RATIO, atol=0.3)
 
 
@@ -895,7 +889,6 @@ def test_svd_plot_data_should_contain_each_pole_once(ambient_results):
         for status, frequencies in plot_data["frequencies"].items()
         for order, frequency in zip(plot_data["model_orders"][status], frequencies, strict=True)
     ]
-    # The lowest or highest order has no previous one to be compared with, hence it is not plotted.
     orders = dashboard_data["model_orders"]
     plotted = {order for order, _ in points}
     assert len(points) == len(set(points)) == np.isin(orders, list(plotted)).sum()
