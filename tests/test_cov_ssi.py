@@ -3,6 +3,7 @@ import pytest
 import torch
 from pydantic_core import ValidationError
 from pytest_mock import MockerFixture
+from scipy.signal import lfilter
 
 from dynoma.constants import BASE_DTYPE
 from dynoma.cov_ssi import CovSSI
@@ -107,7 +108,7 @@ def test_get_dashboard_graph_data_should_return_expected_results(
     )
 
     expected_frequency_dict = {
-        "new_pole": [4.03, 4.03, 5.17, 5.17, 20.76, 20.76],
+        "new_pole": [4.03, 5.17, 20.76],
         "stable_pole": [],
         "stable_frequency_and_mac": [],
         "stable_frequency_and_damping_ratios": [],
@@ -115,7 +116,7 @@ def test_get_dashboard_graph_data_should_return_expected_results(
     }
 
     expected_orders_dict = {
-        "new_pole": [40.0, 40.0, 40.0, 40.0, 60.0, 60.0],
+        "new_pole": [40.0, 40.0, 60.0],
         "stable_pole": [],
         "stable_frequency_and_mac": [],
         "stable_frequency_and_damping_ratios": [],
@@ -358,7 +359,8 @@ def test_modal_identification_should_return_expected_arrays():
 
     s = torch.tensor([1.72209340e01, 1.85457066e00, 2.86932054e-16])
 
-    expected_frequencies = np.array(
+    # Poles of the windowed impulse response, before removing the damping added by the window.
+    windowed_frequencies = np.array(
         [
             [1.02505279, 0.59401286, 0.59401268, 0.59401268, 0.59401268],
             [0.0, 5.06349182, 5.06349182, 5.06349182, 5.06349182],
@@ -367,7 +369,7 @@ def test_modal_identification_should_return_expected_arrays():
             [0.0, 0.0, 0.0, 0.0, 0.0],
         ]
     )
-    expected_damping_ratios = np.array(
+    windowed_damping_ratios = np.array(
         [
             [99.99999237, 100.0, 100.0, 100.0, 100.0],
             [0.0, 15.78631878, 15.78631878, 15.78631878, 15.78631878],
@@ -376,6 +378,14 @@ def test_modal_identification_should_return_expected_arrays():
             [0.0, 0.0, 0.0, 0.0, 0.0],
         ]
     )
+    angular_frequencies = 2 * np.pi * windowed_frequencies
+    ratios = windowed_damping_ratios / 100
+    poles = angular_frequencies * (-ratios + 1j * np.sqrt(1 - ratios**2))
+    poles[poles != 0] += cov_ssi_algorithm.DECAY_RATE
+    expected_frequencies = np.abs(poles) / (2 * np.pi)
+    expected_damping_ratios = np.zeros_like(expected_frequencies)
+    np.divide(-100 * poles.real, np.abs(poles), out=expected_damping_ratios, where=poles != 0)
+
     actual_frequencies, actual_damping_ratios, _ = cov_ssi_algorithm._perform_modal_identification(
         u=u, s=s, number_of_channels=2, time_step=1 / 10, number_of_steps=5
     )
@@ -454,178 +464,11 @@ def test_get_stability_pole_status_should_return_expected_values(
     assert actual_stability_status == expected_stability_status
 
 
-def test_oma_stability_check_should_return_expected_results(
-    oma_stability_check_inputs,
-):
+def test_oma_stability_check_should_return_each_pole_once(oma_stability_check_inputs):
     freq, damping, mode_shape = oma_stability_check_inputs
+    ascending_frequency = [3, 0, 1, 2]
 
-    expected_frequencies = np.array([13.1286698984175] * 4 + [15.4745993292697] * 12)
-
-    expected_damping_ratios = np.array(
-        [59.7387429022622] * 4
-        + [38.4229244077966] * 2
-        + [0.000200000000000000]
-        + [38.4229244077966] * 2
-        + [0.000200000000000000] * 2
-        + [38.4229244077966] * 3
-        + [0.000200000000000000]
-        + [38.4229244077966]
-    )
-    expected_mode_shape = np.array(
-        [
-            [0 + 0j] * 16,
-            [
-                -0.00023722113110125065 - 0.0009878649143502116j,
-                -0.00023722113110125065 - 0.0009878649143502116j,
-                -0.00023722113110125065 - 0.0009878649143502116j,
-                -0.00023722113110125065 - 0.0009878649143502116j,
-                -0.00023722113110125065 + 0.0009878649143502116j,
-                -0.0005155474063940346 - 0.000516218482516706j,
-                -0.0005155474063940346 + 0.000516218482516706j,
-                -0.0005155474063940346 - 0.000516218482516706j,
-                -0.00023722113110125065 + 0.0009878649143502116j,
-                -0.0005155474063940346 + 0.000516218482516706j,
-                -0.0005155474063940346 + 0.000516218482516706j,
-                -0.0005155474063940346 - 0.000516218482516706j,
-                -0.00023722113110125065 + 0.0009878649143502116j,
-                -0.0005155474063940346 - 0.000516218482516706j,
-                -0.0005155474063940346 + 0.000516218482516706j,
-                -0.00023722113110125065 + 0.0009878649143502116j,
-            ],
-            [
-                -0.0001852253044489771 - 0.00022062796051613986j,
-                -0.0001852253044489771 - 0.00022062796051613986j,
-                -0.0001852253044489771 - 0.00022062796051613986j,
-                -0.0001852253044489771 - 0.00022062796051613986j,
-                -0.0001852253044489771 + 0.00022062796051613986j,
-                -0.0009602365898899734 - 0.00046008836943656206j,
-                -0.0009602365898899734 + 0.00046008836943656206j,
-                -0.0009602365898899734 - 0.00046008836943656206j,
-                -0.0001852253044489771 + 0.00022062796051613986j,
-                -0.0009602365898899734 + 0.00046008836943656206j,
-                -0.0009602365898899734 + 0.00046008836943656206j,
-                -0.0009602365898899734 - 0.00046008836943656206j,
-                -0.0001852253044489771 + 0.00022062796051613986j,
-                -0.0009602365898899734 - 0.00046008836943656206j,
-                -0.0009602365898899734 + 0.00046008836943656206j,
-                -0.0001852253044489771 + 0.00022062796051613986j,
-            ],
-            [
-                -3.9346781704807654e-05 - 9.834979573497549e-05j,
-                -3.9346781704807654e-05 - 9.834979573497549e-05j,
-                -3.9346781704807654e-05 - 9.834979573497549e-05j,
-                -3.9346781704807654e-05 - 9.834979573497549e-05j,
-                -3.9346781704807654e-05 + 9.834979573497549e-05j,
-                2.817744461935945e-05 - 0.00010031050624093041j,
-                2.817744461935945e-05 + 0.00010031050624093041j,
-                2.817744461935945e-05 - 0.00010031050624093041j,
-                -3.9346781704807654e-05 + 9.834979573497549e-05j,
-                2.817744461935945e-05 + 0.00010031050624093041j,
-                2.817744461935945e-05 + 0.00010031050624093041j,
-                2.817744461935945e-05 - 0.00010031050624093041j,
-                -3.9346781704807654e-05 + 9.834979573497549e-05j,
-                2.817744461935945e-05 - 0.00010031050624093041j,
-                2.817744461935945e-05 + 0.00010031050624093041j,
-                -3.9346781704807654e-05 + 9.834979573497549e-05j,
-            ],
-            [
-                -0.0021783567499369383 - 0.001344317221082747j,
-                -0.0021783567499369383 - 0.001344317221082747j,
-                -0.0021783567499369383 - 0.001344317221082747j,
-                -0.0021783567499369383 - 0.001344317221082747j,
-                -0.0021783567499369383 + 0.001344317221082747j,
-                -0.008623640984296799 - 0.004209801554679871j,
-                -0.008623640984296799 + 0.004209801554679871j,
-                -0.008623640984296799 - 0.004209801554679871j,
-                -0.0021783567499369383 + 0.001344317221082747j,
-                -0.008623640984296799 + 0.004209801554679871j,
-                -0.008623640984296799 + 0.004209801554679871j,
-                -0.008623640984296799 - 0.004209801554679871j,
-                -0.0021783567499369383 + 0.001344317221082747j,
-                -0.008623640984296799 - 0.004209801554679871j,
-                -0.008623640984296799 + 0.004209801554679871j,
-                -0.0021783567499369383 + 0.001344317221082747j,
-            ],
-            [
-                -0.0007590004825033247 - 0.0003438747371546924j,
-                -0.0007590004825033247 - 0.0003438747371546924j,
-                -0.0007590004825033247 - 0.0003438747371546924j,
-                -0.0007590004825033247 - 0.0003438747371546924j,
-                -0.0007590004825033247 + 0.0003438747371546924j,
-                -0.0030815736390650272 - 0.0017915870994329453j,
-                -0.0030815736390650272 + 0.0017915870994329453j,
-                -0.0030815736390650272 - 0.0017915870994329453j,
-                -0.0007590004825033247 + 0.0003438747371546924j,
-                -0.0030815736390650272 + 0.0017915870994329453j,
-                -0.0030815736390650272 + 0.0017915870994329453j,
-                -0.0030815736390650272 - 0.0017915870994329453j,
-                -0.0007590004825033247 + 0.0003438747371546924j,
-                -0.0030815736390650272 - 0.0017915870994329453j,
-                -0.0030815736390650272 + 0.0017915870994329453j,
-                -0.0007590004825033247 + 0.0003438747371546924j,
-            ],
-            [
-                -0.00010792386456159875 + 2.0626675905077718e-05j,
-                -0.00010792386456159875 + 2.0626675905077718e-05j,
-                -0.00010792386456159875 + 2.0626675905077718e-05j,
-                -0.00010792386456159875 + 2.0626675905077718e-05j,
-                -0.00010792386456159875 - 2.0626675905077718e-05j,
-                1.1402682503103279e-05 + 8.36838225950487e-05j,
-                1.1402682503103279e-05 - 8.36838225950487e-05j,
-                1.1402682503103279e-05 + 8.36838225950487e-05j,
-                -0.00010792386456159875 - 2.0626675905077718e-05j,
-                1.1402682503103279e-05 - 8.36838225950487e-05j,
-                1.1402682503103279e-05 - 8.36838225950487e-05j,
-                1.1402682503103279e-05 + 8.36838225950487e-05j,
-                -0.00010792386456159875 - 2.0626675905077718e-05j,
-                1.1402682503103279e-05 + 8.36838225950487e-05j,
-                1.1402682503103279e-05 - 8.36838225950487e-05j,
-                -0.00010792386456159875 - 2.0626675905077718e-05j,
-            ],
-            [
-                -7.081440708134323e-05 - 0.0002014350175159052j,
-                -7.081440708134323e-05 - 0.0002014350175159052j,
-                -7.081440708134323e-05 - 0.0002014350175159052j,
-                -7.081440708134323e-05 - 0.0002014350175159052j,
-                -7.081440708134323e-05 + 0.0002014350175159052j,
-                4.516891567618586e-05 - 1.7324709915556014e-05j,
-                4.516891567618586e-05 + 1.7324709915556014e-05j,
-                4.516891567618586e-05 - 1.7324709915556014e-05j,
-                -7.081440708134323e-05 + 0.0002014350175159052j,
-                4.516891567618586e-05 + 1.7324709915556014e-05j,
-                4.516891567618586e-05 + 1.7324709915556014e-05j,
-                4.516891567618586e-05 - 1.7324709915556014e-05j,
-                -7.081440708134323e-05 + 0.0002014350175159052j,
-                4.516891567618586e-05 - 1.7324709915556014e-05j,
-                4.516891567618586e-05 + 1.7324709915556014e-05j,
-                -7.081440708134323e-05 + 0.0002014350175159052j,
-            ],
-        ]
-    )
-
-    expected_mac_values = np.array(
-        [
-            0.9011409282684326,
-            0.88152676820755,
-            1.0,
-            0.7647690773010254,
-            0.88152676820755,
-            0.995161235332489,
-            0.995161235332489,
-            1.0,
-            0.9011409282684326,
-            1.0,
-            0.9011409282684326,
-            0.88152676820755,
-            1.0,
-            0.9011409282684326,
-            0.88152676820755,
-            0.7647690773010254,
-        ],
-        dtype=BASE_DTYPE,
-    )
-    expected_stability_status = np.array([0, 0, 1, 0, 3, 2, 2, 1, 4, 1, 4, 3, 1, 0, 0, 0])
-    actual_stability_status_oma = cov_ssi_algorithm._oma_stability_check(
+    actual = cov_ssi_algorithm._oma_stability_check(
         frequencies_1=freq,
         damping_ratio_1=damping,
         mode_shape_1=mode_shape,
@@ -634,198 +477,52 @@ def test_oma_stability_check_should_return_expected_results(
         mode_shape_2=mode_shape,
     )
 
-    np.testing.assert_array_equal(expected_stability_status, actual_stability_status_oma["stability_status"])
-    np.testing.assert_allclose(expected_frequencies, actual_stability_status_oma["frequencies"], atol=TOLERANCE)
-    np.testing.assert_allclose(expected_damping_ratios, actual_stability_status_oma["damping_ratios"], atol=TOLERANCE)
-    np.testing.assert_allclose(expected_mode_shape, actual_stability_status_oma["mode_shapes"], atol=TOLERANCE)
-    np.testing.assert_allclose(expected_mac_values, actual_stability_status_oma["mac_values"], atol=TOLERANCE)
+    # Every pole finds itself in the first set, so it must be stable whatever the other poles are.
+    np.testing.assert_array_equal(actual["stability_status"], [1, 1, 1, 1])
+    np.testing.assert_allclose(actual["frequencies"], freq[ascending_frequency])
+    np.testing.assert_allclose(actual["damping_ratios"], damping[ascending_frequency])
+    np.testing.assert_allclose(actual["mode_shapes"], mode_shape[:, ascending_frequency], rtol=1e-6)
+    np.testing.assert_allclose(actual["mac_values"], np.ones(4), rtol=1e-6)
+
+
+@pytest.mark.parametrize(
+    "candidates, expected_status, expected_mac",
+    [
+        # (frequency, damping ratio, mode shape) of the previous order against the pole (2.0, 1.0, [1, 0])
+        ([(4.0, 1.0, [1, 0])], 0, 0.0),
+        ([(2.0, 5.0, [0, 1]), (4.0, 1.0, [1, 0])], 4, 0.0),
+        ([(2.0, 5.0, [0, 1]), (2.0, 1.0, [0, 1])], 3, 0.0),
+        ([(2.0, 1.0, [0, 1]), (2.0, 5.0, [1, 0])], 2, 1.0),
+        ([(2.0, 5.0, [1, 0]), (2.0, 1.0, [1, 0]), (4.0, 1.0, [1, 0])], 1, 1.0),
+    ],
+)
+@pytest.mark.parametrize("reverse", [False, True])
+def test_oma_stability_check_should_keep_best_status(candidates, expected_status, expected_mac, reverse):
+    frequencies, damping_ratios, modes = zip(*(reversed(candidates) if reverse else candidates), strict=True)
+
+    actual = cov_ssi_algorithm._oma_stability_check(
+        frequencies_1=np.array(frequencies),
+        damping_ratio_1=np.array(damping_ratios),
+        mode_shape_1=np.array(modes, dtype=complex).T,
+        frequencies_2=np.array([2.0]),
+        damping_ratio_2=np.array([1.0]),
+        mode_shape_2=np.array([[1], [0]], dtype=complex),
+    )
+
+    np.testing.assert_array_equal(actual["stability_status"], [expected_status])
+    if expected_status:
+        np.testing.assert_allclose(actual["mac_values"], [expected_mac])
 
 
 def test_stability_poles_analysis_should_return_expected_results(
     oma_poles_analysis_inputs,
 ):
     input_freq, input_damping_ratios, input_modes = oma_poles_analysis_inputs
-    expected_stability_status = [np.array([1, 0, 0, 0, 0, 0, 2, 0]), np.array([2, 0, 0, 0, 4, 0, 0, 0])]
-    expected_frequency = [
-        np.array([4.02747361333968] * 4 + [5.22322516170052] * 4),
-        np.array([4.035585554202902] * 4 + [5.17063349965044] * 4),
-    ]
-
-    expected_damping_ratios = [
-        np.array([3.77096735188619] * 4 + [6.10331903304641] * 4),
-        np.array([3.94604736517127] * 4 + [5.73867362594326] * 4),
-    ]
-
-    expected_modes = [
-        np.array(
-            [
-                [
-                    4.0961156628327444e-05 - 0.0001969492295756936j,
-                    4.0961156628327444e-05 - 0.0001969492295756936j,
-                    4.0961156628327444e-05 - 0.0001969492295756936j,
-                    4.0961156628327444e-05 - 0.0001969492295756936j,
-                    4.132512185606174e-05 + 0.00020264751219656318j,
-                    4.132512185606174e-05 + 0.00020264751219656318j,
-                    4.132512185606174e-05 + 0.00020264751219656318j,
-                    4.132512185606174e-05 + 0.00020264751219656318j,
-                ],
-                [
-                    -0.00023680480080656707 + 0.001148464740253985j,
-                    -0.00023680480080656707 + 0.001148464740253985j,
-                    -0.00023680480080656707 + 0.001148464740253985j,
-                    -0.00023680480080656707 + 0.001148464740253985j,
-                    -5.5514636187581345e-05 - 0.0002718115283641964j,
-                    -5.5514636187581345e-05 - 0.0002718115283641964j,
-                    -5.5514636187581345e-05 - 0.0002718115283641964j,
-                    -5.5514636187581345e-05 - 0.0002718115283641964j,
-                ],
-                [
-                    2.807624332490377e-05 - 0.00011938163515878841j,
-                    2.807624332490377e-05 - 0.00011938163515878841j,
-                    2.807624332490377e-05 - 0.00011938163515878841j,
-                    2.807624332490377e-05 - 0.00011938163515878841j,
-                    1.1416116649343167e-05 - 5.787194459117018e-05j,
-                    1.1416116649343167e-05 - 5.787194459117018e-05j,
-                    1.1416116649343167e-05 - 5.787194459117018e-05j,
-                    1.1416116649343167e-05 - 5.787194459117018e-05j,
-                ],
-                [
-                    -1.7209184477451345e-07 - 8.292745974358695e-07j,
-                    -1.7209184477451345e-07 - 8.292745974358695e-07j,
-                    -1.7209184477451345e-07 - 8.292745974358695e-07j,
-                    -1.7209184477451345e-07 - 8.292745974358695e-07j,
-                    -7.26951111573726e-05 - 0.00023642851738259196j,
-                    -7.26951111573726e-05 - 0.00023642851738259196j,
-                    -7.26951111573726e-05 - 0.00023642851738259196j,
-                    -7.26951111573726e-05 - 0.00023642851738259196j,
-                ],
-                [
-                    0.00016122944361995906 - 0.0008688477100804448j,
-                    0.00016122944361995906 - 0.0008688477100804448j,
-                    0.00016122944361995906 - 0.0008688477100804448j,
-                    0.00016122944361995906 - 0.0008688477100804448j,
-                    -4.9801587920228485e-06 - 0.00019894515571650118j,
-                    -4.9801587920228485e-06 - 0.00019894515571650118j,
-                    -4.9801587920228485e-06 - 0.00019894515571650118j,
-                    -4.9801587920228485e-06 - 0.00019894515571650118j,
-                ],
-                [
-                    7.214279321487993e-05 - 0.00031435172422789037j,
-                    7.214279321487993e-05 - 0.00031435172422789037j,
-                    7.214279321487993e-05 - 0.00031435172422789037j,
-                    7.214279321487993e-05 - 0.00031435172422789037j,
-                    1.5040038306324277e-05 - 0.0001664162118686363j,
-                    1.5040038306324277e-05 - 0.0001664162118686363j,
-                    1.5040038306324277e-05 - 0.0001664162118686363j,
-                    1.5040038306324277e-05 - 0.0001664162118686363j,
-                ],
-                [
-                    3.073174639212084e-06 - 2.2073823856771924e-05j,
-                    3.073174639212084e-06 - 2.2073823856771924e-05j,
-                    3.073174639212084e-06 - 2.2073823856771924e-05j,
-                    3.073174639212084e-06 - 2.2073823856771924e-05j,
-                    3.814346882791142e-06 - 0.00017163071606773883j,
-                    3.814346882791142e-06 - 0.00017163071606773883j,
-                    3.814346882791142e-06 - 0.00017163071606773883j,
-                    3.814346882791142e-06 - 0.00017163071606773883j,
-                ],
-                [
-                    -4.868051291850861e-06 + 1.7817519619711675e-06j,
-                    -4.868051291850861e-06 + 1.7817519619711675e-06j,
-                    -4.868051291850861e-06 + 1.7817519619711675e-06j,
-                    -4.868051291850861e-06 + 1.7817519619711675e-06j,
-                    -4.082172017660923e-05 + 0.00028695049695670605j,
-                    -4.082172017660923e-05 + 0.00028695049695670605j,
-                    -4.082172017660923e-05 + 0.00028695049695670605j,
-                    -4.082172017660923e-05 + 0.00028695049695670605j,
-                ],
-            ]
-        ),
-        np.array(
-            [
-                [
-                    4.1356892324984074e-05 - 0.00020231866801623255j,
-                    4.1356892324984074e-05 - 0.00020231866801623255j,
-                    4.1356892324984074e-05 - 0.00020231866801623255j,
-                    4.1356892324984074e-05 - 0.00020231866801623255j,
-                    3.297054718132131e-05 + 0.00020332906569819897j,
-                    3.297054718132131e-05 + 0.00020332906569819897j,
-                    3.297054718132131e-05 + 0.00020332906569819897j,
-                    3.297054718132131e-05 + 0.00020332906569819897j,
-                ],
-                [
-                    -0.0002196130808442831 + 0.0011864369735121727j,
-                    -0.0002196130808442831 + 0.0011864369735121727j,
-                    -0.0002196130808442831 + 0.0011864369735121727j,
-                    -0.0002196130808442831 + 0.0011864369735121727j,
-                    -9.195151505991817e-06 - 0.0003352410567458719j,
-                    -9.195151505991817e-06 - 0.0003352410567458719j,
-                    -9.195151505991817e-06 - 0.0003352410567458719j,
-                    -9.195151505991817e-06 - 0.0003352410567458719j,
-                ],
-                [
-                    2.510750164219644e-05 - 0.00012181690544821322j,
-                    2.510750164219644e-05 - 0.00012181690544821322j,
-                    2.510750164219644e-05 - 0.00012181690544821322j,
-                    2.510750164219644e-05 - 0.00012181690544821322j,
-                    9.862873412203044e-06 - 4.808191442862153e-05j,
-                    9.862873412203044e-06 - 4.808191442862153e-05j,
-                    9.862873412203044e-06 - 4.808191442862153e-05j,
-                    9.862873412203044e-06 - 4.808191442862153e-05j,
-                ],
-                [
-                    -1.968050810319255e-06 - 7.480221597688796e-07j,
-                    -1.968050810319255e-06 - 7.480221597688796e-07j,
-                    -1.968050810319255e-06 - 7.480221597688796e-07j,
-                    -1.968050810319255e-06 - 7.480221597688796e-07j,
-                    -7.369803643086925e-05 - 0.00022712261124979705j,
-                    -7.369803643086925e-05 - 0.00022712261124979705j,
-                    -7.369803643086925e-05 - 0.00022712261124979705j,
-                    -7.369803643086925e-05 - 0.00022712261124979705j,
-                ],
-                [
-                    0.00013590423623099923 - 0.0008932355558499694j,
-                    0.00013590423623099923 - 0.0008932355558499694j,
-                    0.00013590423623099923 - 0.0008932355558499694j,
-                    0.00013590423623099923 - 0.0008932355558499694j,
-                    -1.0099468454427551e-05 - 0.00011546654423000291j,
-                    -1.0099468454427551e-05 - 0.00011546654423000291j,
-                    -1.0099468454427551e-05 - 0.00011546654423000291j,
-                    -1.0099468454427551e-05 - 0.00011546654423000291j,
-                ],
-                [
-                    6.221151852514595e-05 - 0.00032361724879592657j,
-                    6.221151852514595e-05 - 0.00032361724879592657j,
-                    6.221151852514595e-05 - 0.00032361724879592657j,
-                    6.221151852514595e-05 - 0.00032361724879592657j,
-                    1.0615373867040034e-05 - 0.0001309944927925244j,
-                    1.0615373867040034e-05 - 0.0001309944927925244j,
-                    1.0615373867040034e-05 - 0.0001309944927925244j,
-                    1.0615373867040034e-05 - 0.0001309944927925244j,
-                ],
-                [
-                    4.488975264393957e-06 - 2.0212362869642675e-05j,
-                    4.488975264393957e-06 - 2.0212362869642675e-05j,
-                    4.488975264393957e-06 - 2.0212362869642675e-05j,
-                    4.488975264393957e-06 - 2.0212362869642675e-05j,
-                    -5.282099664327689e-07 - 0.0001709758653305471j,
-                    -5.282099664327689e-07 - 0.0001709758653305471j,
-                    -5.282099664327689e-07 - 0.0001709758653305471j,
-                    -5.282099664327689e-07 - 0.0001709758653305471j,
-                ],
-                [
-                    -7.728409400442615e-06 - 4.421136964083416e-06j,
-                    -7.728409400442615e-06 - 4.421136964083416e-06j,
-                    -7.728409400442615e-06 - 4.421136964083416e-06j,
-                    -7.728409400442615e-06 - 4.421136964083416e-06j,
-                    -3.7356796383392066e-05 + 0.0002895077341236174j,
-                    -3.7356796383392066e-05 + 0.0002895077341236174j,
-                    -3.7356796383392066e-05 + 0.0002895077341236174j,
-                    -3.7356796383392066e-05 + 0.0002895077341236174j,
-                ],
-            ]
-        ),
-    ]
+    expected_stability_status = [[1, 2], [2, 4]]
+    # Steps are analyzed from the highest order to the lowest one; the zero padding is left out.
+    expected_frequency = [input_freq[:2, 1], input_freq[:2, 0]]
+    expected_damping_ratios = [input_damping_ratios[:2, 1], input_damping_ratios[:2, 0]]
+    expected_modes = [input_modes[:, :2, 1], input_modes[:, :2, 0]]
 
     stable_analysis = cov_ssi_algorithm._stability_poles_analysis(
         input_frequencies=input_freq, input_damping_ratios=input_damping_ratios, input_modes=input_modes
@@ -836,7 +533,7 @@ def test_stability_poles_analysis_should_return_expected_results(
     np.testing.assert_allclose(
         np.array(expected_damping_ratios), np.array(stable_analysis["damping_ratios"]), atol=TOLERANCE
     )
-    np.testing.assert_allclose(np.array(expected_modes), np.array(stable_analysis["mode_shapes"]), atol=TOLERANCE)
+    np.testing.assert_allclose(np.array(expected_modes), np.array(stable_analysis["mode_shapes"]), rtol=1e-6)
 
 
 def test_clustering_analysis_should_return_expected_results(
@@ -1137,3 +834,69 @@ def test_get_svd_plot_data_should_raise_if_dashboard_data_is_none():
             sampling_frequency=60.0,
             dashboard_data=None,
         )
+
+
+SAMPLING_FREQUENCY = 50.0
+TRUE_FREQUENCIES = np.array([1.0, 2.5, 6.0])
+TRUE_DAMPING_RATIO = 1.0  # percent
+
+
+@pytest.fixture(scope="module")
+def ambient_signal():
+    """Response to white noise of three modes with known frequency and damping."""
+    rng = np.random.default_rng(0)
+    n_samples = int(1200 * SAMPLING_FREQUENCY)
+    shapes = np.array([[0.4, 1, 0.8], [0.8, 0.3, -1], [1, -0.8, 0.5], [0.6, -0.5, -0.4]])
+    signal = np.zeros((n_samples, len(shapes)))
+    for frequency, shape in zip(TRUE_FREQUENCIES, shapes.T, strict=True):
+        ratio = TRUE_DAMPING_RATIO / 100
+        omega = 2 * np.pi * frequency / SAMPLING_FREQUENCY
+        radius = np.exp(-ratio * omega)
+        denominator = [1, -2 * radius * np.cos(omega * np.sqrt(1 - ratio**2)), radius**2]
+        response = lfilter([0, 1], denominator, rng.standard_normal(n_samples))
+        signal += np.outer(response / response.std(), shape)
+    return signal + 0.02 * rng.standard_normal(signal.shape)
+
+
+@pytest.fixture(scope="module")
+def ambient_results(ambient_signal):
+    algorithm = CovSSI(
+        frequency_max=20, frequency_min=0, order_min=10, order_max=30, order_steps=2, time_lag=3, continuous_mode=False
+    )
+    # The non-optimized path relies on public SciPy functions only.
+    results, dashboard_data = algorithm.apply(
+        signal=ambient_signal, sampling_frequency=SAMPLING_FREQUENCY, optimized=False
+    )
+    plot_data = algorithm.get_svd_plot_data(
+        signal=ambient_signal, sampling_frequency=SAMPLING_FREQUENCY, dashboard_data=dashboard_data
+    )
+    return algorithm, results, dashboard_data, plot_data
+
+
+def test_apply_should_recover_known_damping(ambient_results):
+    _, results, _, _ = ambient_results
+    for frequency in TRUE_FREQUENCIES:
+        index = np.argmin(np.abs(results["frequencies"] - frequency))
+        np.testing.assert_allclose(results["frequencies"][index], frequency, rtol=0.01)
+        # Without removing the window effect the ratio at 1 Hz would be about 13%.
+        np.testing.assert_allclose(results["damping_ratios"][index], TRUE_DAMPING_RATIO, atol=0.3)
+
+
+def test_apply_should_count_each_mode_at_most_once_per_order(ambient_results):
+    algorithm, results, _, _ = ambient_results
+    n_orders = len(range(algorithm.order_min, algorithm.order_max + 1, algorithm.order_steps))
+    assert results["cluster_dimensions"].max() <= n_orders - 1
+
+
+def test_svd_plot_data_should_contain_each_pole_once(ambient_results):
+    algorithm, _, dashboard_data, plot_data = ambient_results
+    points = [
+        (order, frequency)
+        for status, frequencies in plot_data["frequencies"].items()
+        for order, frequency in zip(plot_data["model_orders"][status], frequencies, strict=True)
+    ]
+    # The lowest or highest order has no previous one to be compared with, hence it is not plotted.
+    orders = dashboard_data["model_orders"]
+    plotted = {order for order, _ in points}
+    assert len(points) == len(set(points)) == np.isin(orders, list(plotted)).sum()
+    assert len(plotted) == len(np.unique(orders)) - 1

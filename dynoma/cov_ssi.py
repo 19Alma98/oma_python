@@ -27,6 +27,9 @@ from dynoma.utils import (
     modal_phase_collinearity,
 )
 
+# Relative tolerance on the imaginary part used to tell conjugate poles from (numerically) real ones.
+CONJUGATE_TOLERANCE: Final[float] = 1e-6
+
 
 @dataclass(slots=True, kw_only=True)
 class CovSSI(OmaAlgorithm):
@@ -328,6 +331,9 @@ class CovSSI(OmaAlgorithm):
     ) -> tuple[npt.NDArray[BASE_DTYPE], npt.NDArray[BASE_DTYPE], npt.NDArray[OMA_COMPLEX_DTYPE]]:
         """Perform the modal identification over each possible step.
 
+        Only one pole per conjugate pair is returned, and the artificial damping introduced by the
+        exponential window of the impulse response (``DECAY_RATE``) is removed from the poles.
+
         Args:
             u (torch.Tensor[TORCH_COMPLEX_DTYPE]): The left singular vectors of the Hankel matrix.
             s (torch.Tensor[TORCH_COMPLEX_DTYPE]): The singular values of the Hankel matrix.
@@ -371,8 +377,17 @@ class CovSSI(OmaAlgorithm):
             except ValueError as error:
                 raise ModalIdentificationError("Modal identification cannot be performed.") from error
 
+            # The system is real, so oscillatory poles come in conjugate pairs describing the same mode:
+            # keep only the one with positive imaginary part (real poles have no conjugate and are kept).
+            one_per_pair = frequency_eigenvalues.imag >= -CONJUGATE_TOLERANCE * frequency_eigenvalues.abs()
+            frequency_eigenvalues = frequency_eigenvalues[one_per_pair]
+            frequency_eigenvectors = frequency_eigenvectors[:, one_per_pair]
+
             frequency_eigenvalues[frequency_eigenvalues == 0] = 1
-            frequency_poles = np.array([torch.log(frequency) for frequency in frequency_eigenvalues]) / time_step
+            frequency_poles = torch.log(frequency_eigenvalues).numpy() / time_step
+            # The exponential window applied to the impulse response shifts every pole by -DECAY_RATE.
+            # Null poles are placeholders for zero eigenvalues and must stay null to be discarded later.
+            frequency_poles[frequency_poles != 0] += self.DECAY_RATE
             step_frequencies = np.abs(frequency_poles) / (2 * np.pi)
             step_damping_ratios = np.zeros_like(step_frequencies)
             nonzero_mask = step_frequencies != 0
@@ -457,7 +472,6 @@ class CovSSI(OmaAlgorithm):
             damping_ratios[len(valid_index_position) : zeros_final_index, true_index] = 0
             mode_shapes[:, : len(valid_index_position), true_index] = mode_shapes[:, valid_index_position, true_index]
             mode_shapes[:, len(valid_index_position) : zeros_final_index, true_index] = 0
-        del valid_index_position, conjugate_modes, first_mode, second_mode
         return frequencies, damping_ratios, mode_shapes
 
     def _cut_off_modal_parameters(
@@ -590,7 +604,10 @@ class CovSSI(OmaAlgorithm):
         damping_ratio_2: npt.NDArray[BASE_DTYPE],
         mode_shape_2: npt.NDArray[OMA_COMPLEX_DTYPE],
     ) -> StabilityCheck:
-        """Check the stability of the pole based on the frequency, damping ratio and mode shape stability.
+        """Check the stability of the poles of a model order against those of the previous one.
+
+        Each pole of the second set is returned exactly once, with the best stability status obtained
+        against the poles of the first set (ties are resolved by the highest MAC value).
 
         Args:
             frequencies_1 (npt.NDArray[BASE_DTYPE]): The frequencies of the first pole.
@@ -609,11 +626,13 @@ class CovSSI(OmaAlgorithm):
         mode_shapes = []
         mac_values = []
 
-        for first_frequency, first_damping, first_mode in zip(
-            frequencies_1, damping_ratio_1, mode_shape_1.T, strict=True
+        for second_frequency, second_damping, second_mode in zip(
+            frequencies_2, damping_ratio_2, mode_shape_2.T, strict=True
         ):
-            for second_frequency, second_damping, second_mode in zip(
-                frequencies_2, damping_ratio_2, mode_shape_2.T, strict=True
+            best_status = 0
+            best_mac_value = 0.0
+            for first_frequency, first_damping, first_mode in zip(
+                frequencies_1, damping_ratio_1, mode_shape_1.T, strict=True
             ):
                 frequency_stability = int(
                     np.abs(1 - first_frequency / second_frequency) < self.frequency_noise_threshold
@@ -624,14 +643,18 @@ class CovSSI(OmaAlgorithm):
                     np.array(second_mode, dtype=OMA_COMPLEX_DTYPE),
                 )
                 mac_stability = int(mac_value > (1 - self.mac_noise_threshold))
-                stability = self._get_stability_pole_status(frequency_stability, damping_stability, mac_stability)
-                frequencies.append(second_frequency)
-                damping_ratios.append(second_damping)
-                mode_shapes.append(second_mode)
-                mac_values.append(mac_value)
-                stability_status.append(stability)
+                status = self._get_stability_pole_status(frequency_stability, damping_stability, mac_stability)
+                # Status 1 is the most stable and 4 the least, while 0 (new pole) is the worst of all.
+                if (status != 0, -status, mac_value) > (best_status != 0, -best_status, best_mac_value):
+                    best_status = status
+                    best_mac_value = mac_value
+            frequencies.append(second_frequency)
+            damping_ratios.append(second_damping)
+            mode_shapes.append(second_mode)
+            mac_values.append(best_mac_value)
+            stability_status.append(best_status)
 
-        sorting_index = np.argsort(frequencies)
+        sorting_index = np.argsort(frequencies, kind="stable")
 
         return StabilityCheck(
             frequencies=np.array(frequencies)[sorting_index],

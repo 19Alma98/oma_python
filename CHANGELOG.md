@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CovSSI cluster dimensions are now smaller, because each identified pole counts only once per
+  model order (see below). `minimum_cluster_dimension` is therefore stricter than before for the same value:
+  lower it if modes that were previously reported are now missing.
+
+### Fixed
+
+- CovSSI damping ratios no longer include the artificial damping of the exponential window applied to
+  the impulse response. They were overestimated by about `100 * 0.75 / (2 * pi * f)` percentage points
+  (e.g. +4.8 at 2.5 Hz), which also discarded low-frequency modes through `damping_max_value`.
+  Natural frequencies change slightly as well. **Damping ratios from previous versions should be
+  recomputed.**
+- CovSSI no longer counts the same pole several times: the stability check returns each pole once, with
+  its best status, and only one pole per conjugate pair is kept. Clusters and stability plot data
+  previously contained duplicates, and stable poles were also plotted as new ones.
+
 ## [0.1.1] - 2026-09-30
 
 ### Changed
