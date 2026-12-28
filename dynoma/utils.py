@@ -75,7 +75,8 @@ def complex_mode_to_real_mode(
     magnitudes = np.abs(rotated)
     magnitudes /= np.max(magnitudes)
 
-    signs = find_angle_sign(np.angle(rotated))
+    angles = np.angle(rotated)
+    signs = find_angle_sign(np.where(angles <= -np.pi, np.pi, angles))
     signs[magnitudes == 0] = 0
 
     return np.real(magnitudes * signs)

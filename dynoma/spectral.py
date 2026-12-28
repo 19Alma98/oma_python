@@ -70,6 +70,7 @@ def compute_pxy(
     scale: float,
     mode: ModeT,
     axis: int,
+    nfft: int,
 ) -> Any:
     """Compute cross-spectral density for a pair of channels.
 
@@ -80,6 +81,7 @@ def compute_pxy(
         scale: The scaling factor to apply.
         mode: The mode for the cross-spectral density.
         axis: The axis to compute the cross-spectral density along.
+        nfft: The number of FFT points; only an even number yields an unpaired Nyquist bin.
 
     Returns:
         The cross-spectral density for the pair of channels.
@@ -88,7 +90,7 @@ def compute_pxy(
     pxy *= scale
 
     if mode == "psd":
-        pxy[..., 1:-1] *= 2
+        pxy[..., 1 : -1 if nfft % 2 == 0 else None] *= 2
 
     pxy = np.moveaxis(pxy, -1, axis)
     if len(pxy.shape) >= 2 and pxy.size > 0:

@@ -117,3 +117,11 @@ def test_compute_signal_svd_should_return_expected_results(optimize_csd_computat
         signal=input_array, sampling_frequency=10, optimize_csd_computation=optimize_csd_computation
     )
     np.testing.assert_allclose(expected_frequencies, actual_results[0].round(3), atol=TOLERANCE)
+
+
+@pytest.mark.parametrize("number_of_fft_points", [32, 33])
+def test_optimized_csd_should_match_scipy_csd(number_of_fft_points):
+    signal = np.random.default_rng(0).standard_normal((500, 3))
+    expected = base_oma_algorithm._get_csd_cross_signal(signal, 10, number_of_fft_points)
+    actual = base_oma_algorithm._get_csd_cross_signal_optimized(signal, 10, number_of_fft_points)
+    np.testing.assert_allclose(actual, expected, atol=TOLERANCE)

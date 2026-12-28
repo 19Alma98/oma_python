@@ -893,3 +893,34 @@ def test_svd_plot_data_should_contain_each_pole_once(ambient_results):
     plotted = {order for order, _ in points}
     assert len(points) == len(set(points)) == np.isin(orders, list(plotted)).sum()
     assert len(plotted) == len(np.unique(orders)) - 1
+
+
+@pytest.mark.parametrize("order_min, order_max", [(20, 20), (30, 20)])
+def test_cov_ssi_should_reject_invalid_order_range(order_min, order_max):
+    with pytest.raises(ModalIdentificationError, match="Minimum order must be less than maximum order"):
+        CovSSI(frequency_max=5, frequency_min=0, order_min=order_min, order_max=order_max)
+
+
+def test_modal_identification_should_support_orders_not_aligned_to_step():
+    algorithm = CovSSI(frequency_max=5, frequency_min=0, order_min=2, order_max=5, order_steps=4)
+    u = torch.eye(8, dtype=torch.float64).roll(1, dims=0)
+    s = torch.ones(8, dtype=torch.float64)
+
+    frequencies, damping_ratios, mode_shapes = algorithm._perform_modal_identification(u, s, 1, 0.1, 2)
+
+    assert frequencies.shape == damping_ratios.shape == (6, 2)
+    assert mode_shapes.shape == (1, 6, 2)
+
+
+@pytest.mark.parametrize("order_min, order_max, order_steps", [(20, 41, 2), (10, 25, 10)])
+def test_apply_should_support_orders_not_aligned_to_step(ambient_signal, order_min, order_max, order_steps):
+    algorithm = CovSSI(
+        frequency_max=20,
+        frequency_min=0,
+        order_min=order_min,
+        order_max=order_max,
+        order_steps=order_steps,
+        minimum_cluster_dimension=1,
+    )
+    results, _ = algorithm.apply(signal=ambient_signal, sampling_frequency=SAMPLING_FREQUENCY, optimized=False)
+    assert np.abs(results["frequencies"] - 6.0).min() < 0.1

@@ -162,6 +162,7 @@ class OmaAlgorithm:
                     scale=scale,
                     mode=mode,
                     axis=CSD_COMPUTATION_AXIS,
+                    nfft=nfft,
                 )
                 csd_matrix[channel_1, channel_2, :] = pxy
                 csd_matrix[channel_2, channel_1, :] = np.conjugate(pxy)

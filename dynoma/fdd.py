@@ -43,9 +43,9 @@ class FDD(OmaAlgorithm):
     )
 
     # The results are:
-    frequencies = fdd_results.frequencies
-    complex_mode_shapes = fdd_results.complex_mode_shapes
-    real_mode_shapes = fdd_results.real_mode_shapes
+    frequencies = fdd_results["frequencies"]
+    complex_mode_shapes = fdd_results["complex_mode_shapes"]
+    real_mode_shapes = fdd_results["real_mode_shapes"]
 
     # This method does not compute cluster dimension and damping ratio as for the OMA algorithm.
     ```
@@ -100,7 +100,11 @@ class FDD(OmaAlgorithm):
             self._validate_peak_range(area)
             try:
                 start_idx = np.nonzero(frequencies >= area[0])[0][0]
-                end_idx = np.nonzero(frequencies >= area[1])[0][0]
+                end_idx = (
+                    len(frequencies)
+                    if frequencies[-1] < area[1] <= self.frequency_max
+                    else np.nonzero(frequencies >= area[1])[0][0]
+                )
             except IndexError as error:
                 raise ModalIdentificationError("Selected frequency range in FDD is invalid.") from error
 
