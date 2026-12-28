@@ -4,7 +4,7 @@ import numpy as np
 import numpy.typing as npt
 import scipy
 import torch
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic.dataclasses import dataclass
 from scipy import fft as sp_fft
 from scipy.signal._signaltools import _apply_conv_mode, _reverse_and_conj  # type:ignore
@@ -55,10 +55,11 @@ class CovSSI(OmaAlgorithm):
         maximum_distance=0.03,
         number_of_fft_points=2**8,
         num_svd_plots=3,
+        continuous_mode=False,
     )
 
     # Compute the modal identification
-    modal_identification = cov_ssi_algorithm.apply(
+    modal_identification, dashboard_data = cov_ssi_algorithm.apply(
         signal=signal,
         sampling_frequency=sampling_frequency,
         optimized=True,
@@ -74,9 +75,9 @@ class CovSSI(OmaAlgorithm):
     # The results are a dictionary containing modal parameters:
     # - frequencies: The frequencies of the modes.
     # - damping_ratios: The damping ratios of the modes.
-    # - mode_shapes_complex: The complex mode shapes.
-    # - mode_shapes_real: The real part of the mode shapes.
-    # - cluster_dimension: The dimension of the cluster associated with the specific frequency.
+    # - complex_mode_shapes: The complex mode shapes.
+    # - real_mode_shapes: The real part of the mode shapes.
+    # - cluster_dimensions: The dimension of the cluster associated with the specific frequency.
     # - frequency_bounds: The bounds of the frequencies (95% confidence interval).
     # - damping_bounds: The bounds of the damping ratios (95% confidence interval).
 
@@ -127,6 +128,15 @@ class CovSSI(OmaAlgorithm):
     )
 
     DECAY_RATE: Final[float] = Field(ge=0, le=1, default=0.75)
+
+    @model_validator(mode="after")
+    def validate_order_range(self) -> "CovSSI":
+        """Validate that at least two model orders are available for the stability check."""
+        if self.order_min >= self.order_max:
+            raise ModalIdentificationError(
+                f"Minimum order must be less than maximum order: given {self.order_min}, {self.order_max}"
+            )
+        return self
 
     def _normalize_signal_layout(self, signal: SignalT) -> tuple[SignalT, int]:
         """Validate and return signal as ``(n_samples, n_channels)``.
@@ -348,10 +358,11 @@ class CovSSI(OmaAlgorithm):
         """
         steps = np.arange(self.order_min, self.order_max + self.order_steps, self.order_steps)
         number_of_steps = len(steps)
-        frequencies = np.zeros((self.order_max, number_of_steps))
-        damping_ratios = np.zeros((self.order_max, number_of_steps))
+        highest_order = int(steps[-1])
+        frequencies = np.zeros((highest_order, number_of_steps))
+        damping_ratios = np.zeros((highest_order, number_of_steps))
         mode_shapes = np.zeros(
-            (number_of_channels, self.order_max, number_of_steps),
+            (number_of_channels, highest_order, number_of_steps),
             dtype=OMA_COMPLEX_DTYPE,
         )
 
@@ -460,13 +471,12 @@ class CovSSI(OmaAlgorithm):
         for step in steps:
             true_index = int((step - self.order_min) / self.order_steps)
             valid_index_position = np.nonzero(frequencies[:, true_index] > 0)[0]
-            zeros_final_index = self.order_max + 1
             frequencies[: len(valid_index_position), true_index] = frequencies[valid_index_position, true_index]
-            frequencies[len(valid_index_position) : zeros_final_index, true_index] = 0
+            frequencies[len(valid_index_position) :, true_index] = 0
             damping_ratios[: len(valid_index_position), true_index] = damping_ratios[valid_index_position, true_index]
-            damping_ratios[len(valid_index_position) : zeros_final_index, true_index] = 0
+            damping_ratios[len(valid_index_position) :, true_index] = 0
             mode_shapes[:, : len(valid_index_position), true_index] = mode_shapes[:, valid_index_position, true_index]
-            mode_shapes[:, len(valid_index_position) : zeros_final_index, true_index] = 0
+            mode_shapes[:, len(valid_index_position) :, true_index] = 0
         return frequencies, damping_ratios, mode_shapes
 
     def _cut_off_modal_parameters(

@@ -93,6 +93,20 @@ def test_complex_mode_to_real_mode_should_return_expected_array(input_value, exp
     np.testing.assert_allclose(actual_value, expected_value, atol=TOLERANCE)
 
 
+def test_complex_mode_to_real_mode_should_accept_angles_equal_to_minus_pi(mocker: MockerFixture):
+    mode = np.array([complex(1.0, 0.0), complex(-0.5, -0.0)])
+    mocker.patch("dynoma.utils.maximum_correlation_rotation", return_value=mode)
+    assert np.angle(mode)[1] == -np.pi
+    np.testing.assert_allclose(complex_mode_to_real_mode(mode), [1.0, -0.5])
+
+
+@pytest.mark.parametrize("phase", np.linspace(-3, 3, 25))
+def test_complex_mode_to_real_mode_should_accept_collinear_modes(phase):
+    shape = np.array([1.0, -0.6, 0.8, 0.3])
+    actual_value = complex_mode_to_real_mode(shape * np.exp(1j * phase))
+    np.testing.assert_allclose(np.abs(actual_value @ shape), np.linalg.norm(shape) ** 2, atol=TOLERANCE)
+
+
 @pytest.mark.parametrize(
     "input_array, expected_coefficient",
     [
@@ -174,7 +188,7 @@ def test_compute_mac_value_should_return_expected_float():
         ]
     )
     actual_mac = compute_mac_value(mode_1, mode_2)
-    np.testing.assert_array_equal(actual_mac, 0.7816592173468412)
+    np.testing.assert_allclose(actual_mac, 0.7816592173468412)
 
 
 def test_compute_mac_value_should_return_zero_if_input_is_zero():

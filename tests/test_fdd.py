@@ -115,3 +115,21 @@ def test_fdd_apply_should_return_expected_results(fdd: FDD, mocker: MockerFixtur
     np.testing.assert_allclose(results["frequencies"], np.array([0.625, 1.875]), atol=TOLERANCE)
     assert results["complex_mode_shapes"].shape[1] == 2
     assert results["real_mode_shapes"].shape[1] == 2
+
+
+def test_find_peak_over_specific_area_should_accept_range_up_to_frequency_max(fdd: FDD):
+    frequencies = np.array([4.0, 4.2, 4.4, 4.6, 4.8])
+    signal = np.array([1.0, 2.0, 1.0, 3.0, 1.0])
+    actual = fdd._find_peak_over_specific_area(
+        user_selected_areas=[[4.1, 5.0]], signal_eigenvalues=signal, frequencies=frequencies
+    )
+    np.testing.assert_array_equal(actual, [3])
+
+
+def test_find_peak_over_specific_area_should_reject_range_beyond_frequency_max(fdd: FDD):
+    frequencies = np.array([4.0, 4.2, 4.4, 4.6, 4.8])
+    signal = np.array([1.0, 2.0, 1.0, 3.0, 1.0])
+    with pytest.raises(ModalIdentificationError, match="Selected frequency range in FDD is invalid."):
+        fdd._find_peak_over_specific_area(
+            user_selected_areas=[[4.1, 5.1]], signal_eigenvalues=signal, frequencies=frequencies
+        )

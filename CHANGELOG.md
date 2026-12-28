@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CovSSI no longer counts the same pole several times: the stability check returns each pole once, with
   its best status, and only one pole per conjugate pair is kept. Clusters and stability plot data
   previously contained duplicates, and stable poles were also plotted as new ones.
+- CovSSI now rejects `order_min >= order_max` with `ModalIdentificationError`, and supports an
+  `order_max` not aligned to `order_steps`, instead of failing during `apply`.
+- FDD accepts peak ranges reaching `frequency_max` when no frequency bin falls exactly on it.
+- The optimized cross spectral density no longer halves the last bin when the window length is odd.
+- `complex_mode_to_real_mode` no longer raises on collinear modes whose angle is exactly -π.
 
 ## [0.1.1] - 2026-09-30
 
