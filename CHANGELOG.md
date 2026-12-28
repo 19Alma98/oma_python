@@ -7,11 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-28
+
 ### Changed
 
 - CovSSI cluster dimensions are now smaller, because each identified pole counts only once per
   model order (see below). `minimum_cluster_dimension` is therefore stricter than before for the same value:
   lower it if modes that were previously reported are now missing.
+- SciPy is now limited to `>=1.15.3,<1.16`: `CovSSI.apply` fails with its default settings on newer
+  versions.
 
 ### Fixed
 
@@ -60,6 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 2. Add a new section under this changelog.
 3. Push a matching git tag `vX.Y.Z` to trigger the publish workflow.
 
-[Unreleased]: https://github.com/19Alma98/oma_python/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/19Alma98/oma_python/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/19Alma98/oma_python/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/19Alma98/oma_python/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/19Alma98/oma_python/releases/tag/v0.1.0

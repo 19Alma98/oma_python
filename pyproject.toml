@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "oma-python"
-version = "0.1.1"
+version = "0.2.0"
 description = "Operational Modal Analysis (OMA) algorithms for structural dynamics: FDD and Covariance SSI."
 readme = "README.md"
 license = "MIT"
@@ -36,7 +36,7 @@ classifiers = [
 dependencies = [
     "numpy>=2.0.0",
     "pydantic>=2.11.7",
-    "scipy>=1.15.3",
+    "scipy>=1.15.3,<1.16",
     "torch>=2.0.0",
 ]
 
